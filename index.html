@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kouser Sarkar@blog — terminal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,700;1,400&family=Noto+Sans+Bengali:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: #0f0c08;
+    --bg-deep: #080705;
+    --panel: #17130c;
+    --panel-border: #3a2c14;
+    --amber: #ffb000;
+    --amber-soft: #d99a1f;
+    --amber-dim: #7a5c1e;
+    --amber-glow: rgba(255,176,0,0.45);
+    --text: #f2e2b8;
+    --text-dim: #9c8b6e;
+    --text-dim2: #8a7350;
+    --red: #ff5f56;
+    --yellow: #ffbd2e;
+    --green: #27c93f;
+    --error: #ff6b57;
+    --font-mono: 'JetBrains Mono', 'Noto Sans Bengali', 'Courier New', monospace;
+  }
+
+  *{ box-sizing: border-box; }
+
+  html,body{
+    margin:0; padding:0; height:100%;
+    background: radial-gradient(ellipse at 50% 0%, #1a140b 0%, var(--bg-deep) 70%);
+    font-family: var(--font-mono);
+    color: var(--text);
+    overflow: hidden;
+  }
+
+  body{
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    padding: 24px;
+  }
+
+  /* ambient glow behind the terminal */
+  .stage{
+    position:relative;
+    width:100%;
+    max-width: 920px;
+    height: 88vh;
+    max-height: 720px;
+  }
+  .stage::before{
+    content:"";
+    position:absolute;
+    inset:-40px;
+    background: radial-gradient(circle at 50% 40%, var(--amber-glow), transparent 65%);
+    filter: blur(30px);
+    opacity:0.35;
+    z-index:0;
+    pointer-events:none;
+  }
+
+  .terminal{
+    position:relative;
+    z-index:1;
+    width:100%;
+    height:100%;
+    background: linear-gradient(180deg, #141009 0%, #100d08 100%);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    box-shadow:
+      0 0 0 1px rgba(0,0,0,0.6),
+      0 20px 60px rgba(0,0,0,0.6),
+      0 0 90px -10px var(--amber-glow);
+    display:flex;
+    flex-direction:column;
+    overflow:hidden;
+  }
+
+  .titlebar{
+    flex: 0 0 auto;
+    display:flex;
+    align-items:center;
+    gap:10px;
+    padding: 10px 14px;
+    background: linear-gradient(180deg, #1c1710, #14100a);
+    border-bottom: 1px solid var(--panel-border);
+    user-select:none;
+  }
+  .dots{ display:flex; gap:7px; }
+  .dot{ width:11px; height:11px; border-radius:50%; opacity:0.85; }
+  .dot.red{ background: var(--red); }
+  .dot.yellow{ background: var(--yellow); }
+  .dot.green{ background: var(--green); }
+  .titlebar-label{
+    flex:1;
+    text-align:center;
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    color: var(--text-dim2);
+  }
+
+  .screen-wrap{
+    position:relative;
+    flex: 1 1 auto;
+    min-height:0;
+  }
+
+  .screen{
+    position:relative;
+    height:100%;
+    overflow-y:auto;
+    padding: 18px 20px 14px;
+    font-size: 14.5px;
+    line-height: 1.65;
+    scrollbar-width: thin;
+    scrollbar-color: var(--amber-dim) transparent;
+  }
+  .screen::-webkit-scrollbar{ width:8px; }
+  .screen::-webkit-scrollbar-thumb{ background: var(--amber-dim); border-radius: 4px; }
+
+  /* CRT overlay effects */
+  .crt-overlay{
+    position:absolute; inset:0;
+    pointer-events:none;
+    z-index: 5;
+    background:
+      repeating-linear-gradient(
+        180deg,
+        rgba(0,0,0,0.18) 0px,
+        rgba(0,0,0,0.18) 1px,
+        transparent 2px,
+        transparent 3px
+      );
+    mix-blend-mode: multiply;
+    opacity: 0.5;
+  }
+  .crt-vignette{
+    position:absolute; inset:0;
+    pointer-events:none;
+    z-index:6;
+    box-shadow: inset 0 0 120px rgba(0,0,0,0.65);
+  }
+  .crt-flicker{
+    position:absolute; inset:0;
+    pointer-events:none;
+    z-index:7;
+    background: var(--amber);
+    opacity: 0;
+    animation: flicker 7s infinite;
+  }
+  @keyframes flicker{
+    0%,96%,100%{ opacity:0; }
+    97%{ opacity:0.02; }
+    98%{ opacity:0; }
+    99%{ opacity:0.015; }
+  }
+
+  .line{ white-space: pre-wrap; word-break: break-word; margin: 0 0 2px; }
+  .prompt-line{ display:flex; gap:8px; flex-wrap:wrap; }
+  .ps{ color: var(--amber); flex-shrink:0; }
+  .cmd-echo{ color: var(--text); }
+
+  .dim{ color: var(--text-dim2); }
+  .amber{ color: var(--amber); }
+  .amber-soft{ color: var(--amber-soft); }
+  .heading{
+    color: var(--amber);
+    font-weight:700;
+    margin-top: 14px;
+    margin-bottom: 4px;
+    letter-spacing: 0.02em;
+  }
+  .rule{
+    border:none;
+    border-top: 1px dashed var(--amber-dim);
+    margin: 10px 0;
+    opacity:0.6;
+  }
+  .error{ color: var(--error); }
+  .tag{
+    display:inline-block;
+    border:1px solid var(--amber-dim);
+    color: var(--amber-soft);
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 3px;
+    margin-right:6px;
+  }
+  .post-item{ margin: 6px 0 10px; }
+  .post-idx{ color:var(--amber); font-weight:700; }
+  .link{
+    color: var(--amber);
+    text-decoration: underline;
+    text-decoration-color: var(--amber-dim);
+    cursor:pointer;
+  }
+  .link:hover{ color: var(--text); }
+
+  .banner{
+    color: var(--amber);
+    font-size: 60px;
+    line-height: 1.2;
+    white-space: pre;
+    margin: 2px 0 10px;
+    text-shadow: 0 0 8px var(--amber-glow);
+  }
+  @media (max-width: 640px){
+    .banner{ display:none; }
+    .banner-mobile{ display:block !important; }
+  }
+  .banner-mobile{
+    display:none;
+    color: var(--amber);
+    font-weight:700;
+    letter-spacing: 0.08em;
+    font-size: 15px;
+    margin: 2px 0 10px;
+    text-shadow: 0 0 8px var(--amber-glow);
+  }
+
+  .input-row{
+    flex: 0 0 auto;
+    display:flex;
+    align-items:center;
+    gap:8px;
+    padding: 10px 20px 16px;
+    border-top: 1px solid var(--panel-border);
+    background: linear-gradient(180deg, rgba(20,16,9,0.4), transparent);
+  }
+  .input-row .ps{ font-size:14.5px; }
+  #cmd-input{
+    flex:1;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 14.5px;
+    caret-color: var(--amber);
+  }
+  #cmd-input::placeholder{ color: var(--text-dim2); }
+  .cursor{
+    display:inline-block;
+    width: 8px;
+    height: 16px;
+    background: var(--amber);
+    margin-left:2px;
+    vertical-align: -3px;
+    animation: blink 1s steps(1) infinite;
+    box-shadow: 0 0 6px var(--amber-glow);
+  }
+  @keyframes blink{ 50%{ opacity:0; } }
+
+  .boot .line{ animation: none; }
+
+  @media (max-width: 640px){
+    body{ padding: 0; }
+    .stage{ height: 100vh; max-height:none; }
+    .terminal{ border-radius:0; }
+    .screen{ font-size: 13.5px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="stage">
+  <div class="terminal">
+    <div class="titlebar">
+      <div class="dots">
+        <span class="dot red"></span>
+        <span class="dot yellow"></span>
+        <span class="dot green"></span>
+      </div>
+      <div class="titlebar-label">Kouser@blog — bash — 88×30</div>
+    </div>
+
+    <div class="screen-wrap">
+      <div class="screen" id="screen"></div>
+      <div class="crt-overlay"></div>
+      <div class="crt-vignette"></div>
+      <div class="crt-flicker"></div>
+    </div>
+
+    <div class="input-row">
+      <span class="ps">kouser@blog:~$</span>
+      <input id="cmd-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="একটা কমান্ড লিখুন — সাহায্যের জন্য 'help' লিখুন" />
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const screen = document.getElementById('screen');
+  const input = document.getElementById('cmd-input');
+  const history = [];
+  let historyIndex = -1;
+
+  // ---------- content ----------
+  const POSTS = [
+    {
+      title: "টার্মিনাল থেকে যেভাবে ওয়েবসাইট বানালাম",
+      date: "২০২৬-০৭-১২",
+      tags: ["web", "নোটস"],
+      excerpt: "প্রতিদিনের কমান্ড লাইনের অভ্যাস থেকে অনুপ্রাণিত হয়ে কীভাবে একটা পুরনো CRT মনিটরের অনুভূতি নিয়ে আসা একটা ব্লগ বানালাম।",
+      body:
+`সপ্তাহখানেক ধরে টার্মিনালেই বেশিরভাগ কাজ করছিলাম — লগ দেখা, কমান্ড চালানো, ছোট ছোট স্ক্রিপ্ট লেখা। একসময় মনে হলো, আমার ব্লগটাও যদি এরকম হতো — যেখানে ভিজিটর নিজে কমান্ড লিখে জিনিস খুঁজে বের করবে, তাহলে মন্দ হতো না।
+
+প্রথমে ভেবেছিলাম একটা সাধারণ সাইডবার-নেভিগেশন দেব। কিন্তু তাতে যে ব্যক্তিত্বটা হারিয়ে যেত, সেটা আর ফিরে পাওয়া যেত না। তাই বেছে নিলাম একটা ছোট্ট কমান্ড-শেল, যেখানে 'about', 'blog', 'contact' — এই তিনটে শব্দই যথেষ্ট পুরো সাইটটা ঘুরে দেখার জন্য।
+
+শেখা জিনিস: সীমাবদ্ধতা মাঝে মাঝে ডিজাইনের সবচেয়ে বড় বন্ধু। যখন শুধু টেক্সট আর একটা প্রম্পট থাকে, তখন প্রতিটা শব্দ গুরুত্বপূর্ণ হয়ে ওঠে।`
+    },
+    {
+      title: "ধীরে লেখার অভ্যাস",
+      date: "২০২৬-০৬-০৩",
+      tags: ["লেখালেখি"],
+      excerpt: "প্রতিদিন লেখার চাপ না নিয়ে, সপ্তাহে দুই দিন গভীরভাবে লেখার একটা পরীক্ষা।",
+      body:
+`কিছুদিন ধরে একটা পরীক্ষা চালাচ্ছি — প্রতিদিন না লিখে, সপ্তাহে মাত্র দুই দিন লিখি, কিন্তু সেই দুই দিন পুরোপুরি মনোযোগ দিয়ে। বাকি দিনগুলো শুধু নোট রাখা, চিন্তা জমানো।
+
+ফলাফল অবাক করার মতো — লেখার পরিমাণ কমলেও, প্রতিটা লেখার মান বেড়েছে। মনে হচ্ছে গতি নয়, ধারাবাহিকতাই আসল জিনিস।
+
+এই ব্লগের বেশিরভাগ পোস্টই এখন থেকে এই নিয়মে লেখা হবে — কম, কিন্তু যত্ন করে।`
+    },
+    {
+      title: "ছোট ছোট টুলস যা প্রতিদিন ব্যবহার করি",
+      date: "২০২৬-০৫-১৯",
+      tags: ["টুলস", "প্রোডাক্টিভিটি"],
+      excerpt: "কমান্ড লাইনের কিছু ছোট টুল, যেগুলো ছাড়া দিন চলে না।",
+      body:
+`কাজের ফাঁকে মাঝে মাঝে থেমে ভাবি, আসলে কোন টুলগুলো ছাড়া আমার দিন অচল হয়ে যাবে। তালিকাটা বেশ ছোট, কিন্তু প্রতিটার প্রভাব অনেক বড়।
+
+একটা ভালো টার্মিনাল মাল্টিপ্লেক্সার, একটা দ্রুত ফাজি-ফাইন্ডার, আর একটা সাধারণ নোট নেওয়ার সিস্টেম — এই তিনটে দিয়েই বেশিরভাগ কাজ সামলে ফেলা যায়। জটিল টুলের চেয়ে সহজ টুলগুলোই বেশিদিন টিকে থাকে, কারণ সেগুলোর সাথে মানিয়ে নেওয়া সহজ।
+
+এই বিষয়ে বিস্তারিত একটা পোস্ট শীঘ্রই লিখব।`
+    }
+  ];
+
+  const ABOUT = {
+    name: "কাওছার সরকার",
+    role: "সফটওয়্যার ডেভেলপার · লেখক",
+    location: "বগুড়া, বাংলাদেশ",
+    bio:
+`আমি কাওছার — দিনে কোড লিখি, রাতে টুকরো টুকরো চিন্তা লিখে রাখি। এই ব্লগটা মূলত আমার নিজের নোটবুক, যেটা পাবলিক করে রেখেছি — যদি কারও কাজে লাগে।
+
+মূলত ওয়েব ডেভেলপমেন্ট, ছোট ছোট টুলস আর মাঝে মাঝে লেখালেখি নিয়ে লিখি। কোনো নির্দিষ্ট সময়সূচি মেনে পোস্ট করি না — যখন কিছু লেখার মতো মনে হয়, তখনই লিখি।`
+  };
+
+  const CONTACT = {
+    email: "kousersarkar@gmail.com",
+    phone: "+880 1750-880802",
+    github: "github.com/kousersarakar",
+    twitter: "x.com/kouser",
+    linkedin: "linkedin.com/in/kousersarkar"
+  };
+
+  // ---------- rendering helpers ----------
+  function el(tag, cls, html){
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (html !== undefined) e.innerHTML = html;
+    return e;
+  }
+
+  function appendLine(html, cls){
+    const line = el('div', 'line ' + (cls || ''), html);
+    screen.appendChild(line);
+    return line;
+  }
+
+  function appendBlock(node){
+    screen.appendChild(node);
+  }
+
+  function scrollToBottom(){
+    screen.scrollTop = screen.scrollHeight;
+  }
+
+  function escapeHtml(s){
+    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  // ---------- typewriter for boot sequence ----------
+  function typeLine(text, cls, speed){
+    return new Promise(resolve => {
+      const line = el('div', 'line ' + (cls||''));
+      screen.appendChild(line);
+      let i = 0;
+      const s = speed || 10;
+      function step(){
+        line.textContent = text.slice(0, i);
+        i++;
+        scrollToBottom();
+        if (i <= text.length){
+          setTimeout(step, s);
+        } else {
+          resolve();
+        }
+      }
+      step();
+    });
+  }
+
+  function wait(ms){ return new Promise(r => setTimeout(r, ms)); }
+
+  async function boot(){
+    const bootLines = [
+      ["Initializing personal-blog-os v2.6.1...", "dim"],
+      ["Loading kernel modules ................ [ OK ]", "dim"],
+      ["Mounting /home/kouser ................. [ OK ]", "dim"],
+      ["Starting blog daemon (blogd) .......... [ OK ]", "dim"],
+      ["Establishing secure shell session ..... [ OK ]", "dim"],
+    ];
+    for (const [text, cls] of bootLines){
+      await typeLine(text, cls, 6);
+      await wait(90);
+    }
+    await wait(200);
+    printWelcome();
+    input.disabled = false;
+    input.focus();
+  }
+
+  function printWelcome(){
+    appendLine('&nbsp;');
+    appendBlock(el('pre', 'banner',
+`KOUSER SARKAR`
+    ));
+    appendBlock(el('div', 'banner-mobile', 'KOUSER // BLOG'));
+    appendLine(`স্বাগতম। এটা <span class="amber-soft">কাওছার সরকারের</span> ব্যক্তিগত ব্লগ — একটা টার্মিনাল ইন্টারফেসে।`);
+    appendLine(`শুরু করতে নিচের যেকোনো একটা কমান্ড লিখুন:`);
+    appendLine('&nbsp;');
+    appendLine(`&nbsp;&nbsp;<span class="amber">about</span>&nbsp;&nbsp;&nbsp;&nbsp; — আমার সম্পর্কে`, 'dim');
+    appendLine(`&nbsp;&nbsp;<span class="amber">blog</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;— সব ব্লগ পোস্ট দেখুন`, 'dim');
+    appendLine(`&nbsp;&nbsp;<span class="amber">contact</span>&nbsp;&nbsp; — যোগাযোগের তথ্য`, 'dim');
+    appendLine(`&nbsp;&nbsp;<span class="amber">help</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;— সব কমান্ডের তালিকা`, 'dim');
+    appendLine('&nbsp;');
+    scrollToBottom();
+  }
+
+  // ---------- command renderers ----------
+  function renderHelp(){
+    appendLine(`<span class="heading">উপলব্ধ কমান্ডসমূহ</span>`);
+    appendLine(`<hr class="rule">`);
+    const rows = [
+      ["about", "আমার সম্পর্কে বিস্তারিত"],
+      ["blog", "সব পোস্টের তালিকা"],
+      ["blog &lt;নাম্বার&gt;", "নির্দিষ্ট পোস্ট পুরোটা পড়ুন, যেমন: blog 1"],
+      ["contact", "ইমেইল, ফোন ও সোশ্যাল লিংক"],
+      ["whoami", "একটু মজার আত্ম-পরিচয়"],
+      ["clear", "স্ক্রিন পরিষ্কার করুন"],
+      ["help", "এই তালিকা আবার দেখুন"],
+    ];
+    rows.forEach(([c, d]) => {
+      appendLine(`&nbsp;&nbsp;<span class="amber">${c.padEnd ? c : c}</span>`);
+    });
+    // rebuild with proper spacing using a small table-like layout
+    screen.lastChild && null;
+    const wrap = el('div');
+    rows.forEach(([c, d]) => {
+      const row = el('div', 'line');
+      row.innerHTML = `&nbsp;&nbsp;<span class="amber" style="display:inline-block;min-width:150px">${c}</span><span class="dim">${d}</span>`;
+      wrap.appendChild(row);
+    });
+    appendBlock(wrap);
+  }
+
+  function renderAbout(){
+    appendLine(`<span class="heading">About</span>`);
+    appendLine(`<hr class="rule">`);
+    appendLine(`<span class="amber">${ABOUT.name}</span> <span class="dim">— ${ABOUT.role}</span>`);
+    appendLine(`<span class="dim">📍 ${ABOUT.location}</span>`);
+    appendLine('&nbsp;');
+    ABOUT.bio.split('\n\n').forEach(p => appendLine(escapeHtml(p)));
+    appendLine('&nbsp;');
+    appendLine(`<span class="dim">আরও জানতে: 'contact' লিখুন, অথবা 'blog' লিখে লেখাগুলো পড়ুন।</span>`);
+  }
+
+  function renderBlogList(){
+    appendLine(`<span class="heading">সব পোস্ট</span> <span class="dim">(${POSTS.length}টি)</span>`);
+    appendLine(`<hr class="rule">`);
+    POSTS.forEach((p, i) => {
+      const item = el('div', 'post-item');
+      const tags = p.tags.map(t => `<span class="tag">${escapeHtml(t)}</span>`).join('');
+      item.innerHTML =
+        `<span class="post-idx">[${i+1}]</span> <span class="link" data-cmd="blog ${i+1}">${escapeHtml(p.title)}</span><br>` +
+        `<span class="dim">${p.date}</span> ${tags}<br>` +
+        `<span class="dim">${escapeHtml(p.excerpt)}</span>`;
+      appendBlock(item);
+    });
+    appendLine('&nbsp;');
+    appendLine(`<span class="dim">পুরো পোস্ট পড়তে লিখুন: </span><span class="amber">blog &lt;নাম্বার&gt;</span> <span class="dim">— যেমন: blog 1</span>`);
+  }
+
+  function renderBlogPost(arg){
+    const n = parseInt(arg, 10);
+    if (!n || n < 1 || n > POSTS.length){
+      appendLine(`<span class="error">post not found: "${escapeHtml(arg)}"</span>`);
+      appendLine(`<span class="dim">সব পোস্ট দেখতে 'blog' লিখুন, অথবা 'blog 1' থেকে 'blog ${POSTS.length}' পর্যন্ত ব্যবহার করুন।</span>`);
+      return;
+    }
+    const p = POSTS[n-1];
+    appendLine(`<span class="heading">${escapeHtml(p.title)}</span>`);
+    appendLine(`<span class="dim">${p.date}</span> ${p.tags.map(t=>`<span class="tag">${escapeHtml(t)}</span>`).join('')}`);
+    appendLine(`<hr class="rule">`);
+    p.body.split('\n\n').forEach(para => appendLine(escapeHtml(para)));
+    appendLine('&nbsp;');
+    const nav = el('div', 'line dim');
+    let navHtml = '';
+    if (n > 1) navHtml += `<span class="link" data-cmd="blog ${n-1}">← আগের পোস্ট</span>`;
+    if (n > 1 && n < POSTS.length) navHtml += '&nbsp;&nbsp;·&nbsp;&nbsp;';
+    if (n < POSTS.length) navHtml += `<span class="link" data-cmd="blog ${n+1}">পরের পোস্ট →</span>`;
+    if (navHtml) { nav.innerHTML = navHtml; appendBlock(nav); }
+  }
+
+  function renderContact(){
+    appendLine(`<span class="heading">Contact</span>`);
+    appendLine(`<hr class="rule">`);
+    const rows = [
+      ["email", CONTACT.email],
+      ["phone", CONTACT.phone],
+      ["github", CONTACT.github],
+      ["twitter", CONTACT.twitter],
+      ["linkedin", CONTACT.linkedin],
+    ];
+    const wrap = el('div');
+    rows.forEach(([k, v]) => {
+      const row = el('div', 'line');
+      row.innerHTML = `&nbsp;&nbsp;<span class="amber" style="display:inline-block;min-width:90px">${k}</span><span>${escapeHtml(v)}</span>`;
+      wrap.appendChild(row);
+    });
+    appendBlock(wrap);
+    appendLine('&nbsp;');
+    appendLine(`<span class="dim">যেকোনো প্রয়োজনে সরাসরি ইমেইল করতে পারেন — সাধারণত ১-২ দিনের মধ্যে উত্তর দিই।</span>`);
+  }
+
+  function renderWhoami(){
+    appendLine(`<span class="amber">kouser</span> <span class="dim">— human, mostly caffeinated, occasionally debugging life.</span>`);
+  }
+
+  function clearScreen(){
+    screen.innerHTML = '';
+  }
+
+  // ---------- command dispatch ----------
+  function processCommand(raw){
+    const cmd = raw.trim();
+    const lower = cmd.toLowerCase();
+
+    if (!lower) return;
+
+    if (lower === 'about' || lower === 'about us' || lower === 'aboutus'){
+      renderAbout();
+    } else if (lower === 'blog'){
+      renderBlogList();
+    } else if (lower.startsWith('blog ')){
+      renderBlogPost(lower.slice(5).trim());
+    } else if (lower === 'contact'){
+      renderContact();
+    } else if (lower === 'help' || lower === '?'){
+      renderHelp();
+    } else if (lower === 'whoami'){
+      renderWhoami();
+    } else if (lower === 'clear' || lower === 'cls'){
+      clearScreen();
+    } else if (lower === 'ls'){
+      appendLine(`<span class="amber">about</span>&nbsp;&nbsp;<span class="amber">blog</span>&nbsp;&nbsp;<span class="amber">contact</span>`);
+    } else {
+      appendLine(`<span class="error">command not found:</span> ${escapeHtml(cmd)}`);
+      appendLine(`<span class="dim">সাহায্যের জন্য লিখুন: </span><span class="amber">help</span>`);
+    }
+  }
+
+  function submit(){
+    const raw = input.value;
+    if (raw.trim() === ''){ return; }
+
+    const row = el('div', 'line prompt-line');
+    row.innerHTML = `<span class="ps">kouser@blog:~$</span><span class="cmd-echo">${escapeHtml(raw)}</span>`;
+    appendBlock(row);
+
+    if (raw.trim().toLowerCase() !== 'clear' && raw.trim().toLowerCase() !== 'cls'){
+      history.push(raw);
+    }
+    historyIndex = history.length;
+
+    processCommand(raw);
+    input.value = '';
+    scrollToBottom();
+  }
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter'){
+      submit();
+    } else if (e.key === 'ArrowUp'){
+      e.preventDefault();
+      if (history.length){
+        historyIndex = Math.max(0, historyIndex - 1);
+        input.value = history[historyIndex] || '';
+      }
+    } else if (e.key === 'ArrowDown'){
+      e.preventDefault();
+      if (history.length){
+        historyIndex = Math.min(history.length, historyIndex + 1);
+        input.value = history[historyIndex] || '';
+      }
+    }
+  });
+
+  // clicking anywhere in the terminal focuses input
+  document.querySelector('.terminal').addEventListener('click', () => input.focus());
+
+  // clickable inline links (e.g. "blog 1" in the post list)
+  screen.addEventListener('click', (e) => {
+    const target = e.target.closest('[data-cmd]');
+    if (target){
+      input.value = target.getAttribute('data-cmd');
+      submit();
+    }
+  });
+
+  input.disabled = true;
+  boot();
+})();
+</script>
+</body>
+</html>
